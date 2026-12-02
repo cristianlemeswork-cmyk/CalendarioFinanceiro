@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, Download, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ArrowRight, CalendarDays, ChevronDown, Download, Pencil, Plus, Save, Trash2, X } from 'lucide-react'
 
 type EntryKind = 'receita' | 'despesa'
 type Entry = { id: number; kind: EntryKind; date: string; type: string; name: string; amount: number }
+type SaveStatus = 'loading' | 'saved' | 'unsaved' | 'saving' | 'error'
 const incomeTypes = ['Salário', 'VR', 'VT', 'Extra']
 const expenseTypes = ['Mercado', 'Roupa', 'Casa', 'Mobilidade', 'Extra']
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -16,8 +17,31 @@ function App() {
   const [addMenuOpen, setAddMenuOpen] = useState(false)
   const [entryKind, setEntryKind] = useState<EntryKind | null>(null)
   const [entries, setEntries] = useState<Entry[]>([])
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading')
+  const [saveError, setSaveError] = useState('')
   const [editingEntryId, setEditingEntryId] = useState<number | null>(null)
   const [editingDate, setEditingDate] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    fetch('/api/entries')
+      .then(async (response) => {
+        if (!response.ok) throw new Error('load failed')
+        const data: unknown = await response.json()
+        if (!Array.isArray(data)) throw new Error('invalid data')
+        if (active) {
+          setEntries(data as Entry[])
+          setSaveStatus('saved')
+          setSaveError('')
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setSaveStatus('error')
+          setSaveError('Nao foi possivel carregar data.json. Reinicie o app e tente novamente.')
+        }
+      })
+    return () => { active = false }
+  }, [])
   const monthNames = Array.from({ length: 12 }, (_, month) => new Intl.DateTimeFormat('pt-BR', { month: 'long' }).format(new Date(2026, month, 1)))
   const years = Array.from({ length: 25 }, (_, index) => 2026 + index)
   const monthEntries = entries.filter((entry) => { const [year, month] = entry.date.split('-').map(Number); return year === visibleMonth.getFullYear() && month === visibleMonth.getMonth() + 1 })
@@ -66,7 +90,26 @@ function App() {
   }
   const deleteDay = (date: string) => {
     setEntries((current) => current.filter((entry) => entry.date !== date))
+    setSaveStatus('unsaved')
   }
+  const saveEntries = async () => {
+    if (saveStatus === 'loading' || saveStatus === 'saving' || saveStatus === 'error') return
+    setSaveStatus('saving')
+    setSaveError('')
+    try {
+      const response = await fetch('/api/entries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(entries, null, 2),
+      })
+      if (!response.ok) throw new Error('save failed')
+      setSaveStatus('saved')
+    } catch {
+      setSaveStatus('error')
+      setSaveError('Nao foi possivel salvar data.json. Verifique se o servidor local esta ativo.')
+    }
+  }
+
   const exportEntries = () => {
     const escapeCell = (value: string) => '"' + value.replace(/"/g, '""') + '"'
     const rows = [
@@ -101,6 +144,7 @@ function App() {
     const name = String(form.get('name')).trim()
     if (editingEntryId !== null) {
       setEntries((current) => current.map((entry) => entry.id === editingEntryId ? { ...entry, kind: entryKind!, date: dateValue, type, name, amount } : entry))
+      setSaveStatus('unsaved')
       closeEntryDialog()
       return
     }
@@ -122,6 +166,7 @@ function App() {
       return { id: firstId + index, kind: entryKind!, date: entryDate, type, name, amount: cents / 100 }
     })
     setEntries((current) => [...current, ...newEntries])
+    setSaveStatus('unsaved')
     setEntryKind(null)
   }
 
@@ -209,6 +254,10 @@ function App() {
         </aside>
         </div>
         <p className="bottom-note">Um dia de cada vez. <span>Você está no controle.</span></p>
+        <div className="save-data-row">
+          <p className={"save-data-status " + saveStatus} role="status">{saveError || (saveStatus === "loading" ? "Carregando data.json..." : saveStatus === "saved" ? "Salvo em data.json" : saveStatus === "saving" ? "Salvando..." : "Alteracoes nao salvas")}</p>
+          <button className="save-data-button" type="button" onClick={saveEntries} disabled={saveStatus === "loading" || saveStatus === "saving" || saveStatus === "error"}><Save size={16} aria-hidden="true" />{saveStatus === "saving" ? "Salvando..." : "Salvar"}</button>
+        </div>
       </section>
       {editingDate && <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingDate(null) }}>
         <section className="entry-dialog" role="dialog" aria-modal="true" aria-labelledby="choose-entry-title">

@@ -1,0 +1,18 @@
+[
+  {
+    "id": 1796225846531,
+    "kind": "receita",
+    "date": "2026-12-01",
+    "type": "Extra",
+    "name": "13°",
+    "amount": 1200
+  },
+  {
+    "id": 1796225872763,
+    "kind": "despesa",
+    "date": "2026-12-10",
+    "type": "Casa",
+    "name": "Internet",
+    "amount": 129.9
+  }
+]
